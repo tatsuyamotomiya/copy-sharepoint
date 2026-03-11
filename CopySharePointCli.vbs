@@ -83,6 +83,7 @@ Function SharePointUrlToWebDavFolder(ByVal siteUrl, ByVal libraryRelativePath)
     Dim urlWithoutProtocol
     Dim host
     Dim sitePath
+    Dim normalizedSitePath
     Dim slashPos
     Dim normalizedLibraryPath
 
@@ -104,12 +105,100 @@ Function SharePointUrlToWebDavFolder(ByVal siteUrl, ByVal libraryRelativePath)
         sitePath = Mid(urlWithoutProtocol, slashPos)
     End If
 
-    normalizedLibraryPath = Replace(Trim(libraryRelativePath), "/", "\\")
+    normalizedSitePath = Replace(sitePath, "/", "\\")
+
+    normalizedLibraryPath = UrlDecodeUtf8(Trim(libraryRelativePath))
+    normalizedLibraryPath = Replace(normalizedLibraryPath, "/", "\\")
     If Left(normalizedLibraryPath, 1) = "\\" Then
         normalizedLibraryPath = Mid(normalizedLibraryPath, 2)
     End If
 
-    SharePointUrlToWebDavFolder = "\\\\" & host & "@SSL\\DavWWWRoot" & sitePath & "\\" & normalizedLibraryPath
+    SharePointUrlToWebDavFolder = "\\\\" & host & "@SSL\\DavWWWRoot" & normalizedSitePath & "\\" & normalizedLibraryPath
+End Function
+
+Function UrlDecodeUtf8(ByVal encodedText)
+    Dim i
+    Dim c
+    Dim hexPair
+    Dim hexText
+
+    hexText = ""
+
+    i = 1
+    Do While i <= Len(encodedText)
+        c = Mid(encodedText, i, 1)
+
+        If c = "%" And i + 2 <= Len(encodedText) Then
+            hexPair = Mid(encodedText, i + 1, 2)
+            If IsHexPair(hexPair) Then
+                hexText = hexText & UCase(hexPair)
+                i = i + 3
+            Else
+                hexText = hexText & ToHexByte(AscW(c) And &HFF)
+                i = i + 1
+            End If
+        ElseIf c = "+" Then
+            hexText = hexText & "20"
+            i = i + 1
+        Else
+            hexText = hexText & ToHexByte(AscW(c) And &HFF)
+            i = i + 1
+        End If
+    Loop
+
+    If Len(hexText) = 0 Then
+        UrlDecodeUtf8 = ""
+        Exit Function
+    End If
+
+    UrlDecodeUtf8 = Utf8HexToString(hexText)
+End Function
+
+Function ToHexByte(ByVal value)
+    Dim h
+    h = Hex(value And &HFF)
+    If Len(h) = 1 Then
+        h = "0" & h
+    End If
+    ToHexByte = h
+End Function
+
+Function IsHexPair(ByVal text)
+    If Len(text) <> 2 Then
+        IsHexPair = False
+        Exit Function
+    End If
+
+    IsHexPair = IsHexChar(Mid(text, 1, 1)) And IsHexChar(Mid(text, 2, 1))
+End Function
+
+Function IsHexChar(ByVal c)
+    Dim code
+    code = AscW(UCase(c))
+    IsHexChar = (code >= 48 And code <= 57) Or (code >= 65 And code <= 70)
+End Function
+
+Function Utf8HexToString(ByVal hexText)
+    Dim dom
+    Dim node
+    Dim bytes
+    Dim stream
+
+    Set dom = CreateObject("MSXML2.DOMDocument.6.0")
+    Set node = dom.createElement("bytes")
+    node.DataType = "bin.hex"
+    node.Text = hexText
+    bytes = node.nodeTypedValue
+
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.Write bytes
+    stream.Position = 0
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    Utf8HexToString = stream.ReadText
+    stream.Close
 End Function
 
 Sub ShowUsage()
